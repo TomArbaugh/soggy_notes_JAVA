@@ -114,6 +114,8 @@ const harmonySlice = createSlice({
 
     activeSubTab: 'listening', // Harmony area sub-tab: listen vs guess navigation state string path now here.
     activeNote: null, // Pitch class currently highlighted on piano during interval playback thunk loop path now here.
+    playback: 'sequence', // 'sequence' = root then upper note; 'together' = both notes at once.
+    activeNotes: [], // Notes sounding together during chord-style interval playback (piano highlight).
     isPlaying: false, // Prevents overlapping interval plays while sequence thunk is running active path now here.
     currentNotes: [], // Two-note list [root, upper] for piano highlight and replayHarmonyInterval reuse path now here.
 
@@ -159,6 +161,12 @@ const harmonySlice = createSlice({
     clearHarmonyActiveNote(state) {
       state.activeNote = null; // Remove highlight after interval sequence completes or errors path now here.
     },
+    setHarmonyPlayback(state, action) {
+      state.playback = action.payload === 'together' ? 'together' : 'sequence'; // Only two valid modes.
+    },
+    setHarmonyActiveNotes(state, action) {
+      state.activeNotes = action.payload; // Notes lit together during chord playback.
+    },
     setHarmonyPlaying(state, action) {
       state.isPlaying = action.payload; // Mirror playing flag for disabling buttons during harmony audio thunk path now here.
     },
@@ -200,6 +208,8 @@ export const {
   setHarmonyActiveNote,
   clearHarmonyActiveNote,
   setHarmonyPlaying,
+  setHarmonyPlayback,
+  setHarmonyActiveNotes,
   setHarmonyNotes,
   setListeningId,
   beginHarmonyGuessRound,
@@ -238,13 +248,19 @@ const playIntervalTogether = (notes) => async (dispatch) => {
   stopCurrent();
   dispatch(setHarmonyPlaying(true));
   dispatch(setHarmonyNotes(notes));
+  dispatch(setHarmonyActiveNotes(notes));
   try {
     await playChord(notes);
   } catch (err) {
     console.error('Playback error:', err);
   }
+  dispatch(setHarmonyActiveNotes([]));
   dispatch(setHarmonyPlaying(false));
 };
+
+// Plays an interval using the current All-together setting.
+const playInterval = (notes) => (dispatch, getState) =>
+  dispatch(getState().harmony.playback === 'together' ? playIntervalTogether(notes) : playIntervalNotes(notes));
 
 // Async thunk: refetch harmonies when key changes; resets harmony slice first.
 export const loadHarmoniesForKey = (key) => async (dispatch) => {
@@ -261,13 +277,14 @@ export const loadHarmoniesForKey = (key) => async (dispatch) => {
 };
 
 // Play one interval (two notes) for listening tab when user clicks a labeled button.
-export const playListeningInterval = (id, together = false) => async (dispatch, getState) => {
+export const playListeningInterval = (id, together) => async (dispatch, getState) => {
   const { intervals, root } = getState().harmony;
   const interval = intervals.find((iv) => ivId(iv) === id);
   if (!interval || !root) return;
   const notes = [root, interval.note];
   dispatch(setListeningId(id));
-  await dispatch(together ? playIntervalTogether(notes) : playIntervalNotes(notes));
+  const useTogether = together === undefined ? getState().harmony.playback === 'together' : together;
+  await dispatch(useTogether ? playIntervalTogether(notes) : playIntervalNotes(notes));
   dispatch(setListeningId(null));
 };
 
@@ -279,14 +296,14 @@ export const startHarmonyGuessRound = () => async (dispatch, getState) => {
   const id = ivId(randomIv);
   const notes = [root, randomIv.note];
   dispatch(beginHarmonyGuessRound({ id, notes }));
-  await dispatch(playIntervalNotes(notes));
+  await dispatch(playInterval(notes));
 };
 
 // Replay the same two-note sequence stored from the current round without re-randomizing.
 export const replayHarmonyInterval = () => async (dispatch, getState) => {
   const { currentNotes } = getState().harmony;
   if (currentNotes.length) {
-    await dispatch(playIntervalNotes(currentNotes));
+    await dispatch(playInterval(currentNotes));
   }
 };
 

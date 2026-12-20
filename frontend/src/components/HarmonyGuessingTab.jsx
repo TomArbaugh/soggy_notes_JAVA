@@ -17,6 +17,7 @@ import {
   harmonyIntervalDisplayName,
 } from '../store/harmonySlice';
 // Shared guess UI styles with scale and arpeggio guessing tabs.
+import ChordToggle from './ChordToggle';
 import './GuessingTab.css';
 
 // Harmony guessing: random two-note interval then user picks matching label button.
@@ -43,6 +44,7 @@ export default function HarmonyGuessingTab() {
 
   return (
     <div className="guessing-tab">
+      <ChordToggle target="harmony" />
       <div className="guess-controls">
         <button
           className="guess-btn guess-btn-primary"

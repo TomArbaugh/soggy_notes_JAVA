@@ -15,6 +15,7 @@ import {
   harmonyIntervalDisplayName,
 } from '../store/harmonySlice';
 // Reuse listening tab grid styles for visual consistency across practice modes.
+import ChordToggle from './ChordToggle';
 import './ListeningTab.css';
 
 // Harmony listening: user hears each selectable interval against current tonic in Redux.
@@ -42,6 +43,7 @@ export default function HarmonyListeningTab() {
         Click an interval to hear it in the key of{' '}
         <strong>{selectedKey}</strong>.
       </p>
+      <ChordToggle target="harmony" />
       <div className="mode-grid">
         {intervals.map((iv) => {
           const id = ivId(iv);
