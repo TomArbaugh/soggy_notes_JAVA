@@ -9,7 +9,7 @@ import { createSlice } from '@reduxjs/toolkit';
 // Fetches all seven modes for a key from Java ScaleServer in one request.
 import { fetchScalesForKey } from '../services/scaleApi';
 // Sequential note playback for scales and arpeggios in browser audio.
-import { playNote, stopCurrent } from '../services/audioService';
+import { playNote, playChord, stopCurrent } from '../services/audioService';
 // Reports scale/arpeggio guess correctness to the same Java Guess session as harmonies.
 import { recordServerGuess } from './guessStatsSlice';
 
@@ -60,6 +60,8 @@ const scaleSlice = createSlice({
     scalesReverse: false, // Checkbox: play scale notesReverse arrays when true from backend.
     arpeggiosReverse: false, // Checkbox: play arpeggio reverse arrays when true from backend.
 
+    arpeggioPlayback: 'sequence', // 'sequence' = one note at a time; 'together' = play the whole arpeggio as a chord.
+    activeNotes: [], // Pitch classes sounding at once during chord playback (piano highlight).
     activeNote: null, // Pitch class string currently sounding during sequential playback thunk.
     isPlaying: false, // Global gate so user cannot start overlapping audio sequences accidentally.
     currentScaleNotes: [], // Last scale note order used for piano highlight and scale guess replay.
@@ -129,6 +131,12 @@ const scaleSlice = createSlice({
     },
     setArpeggiosReverse(state, action) {
       state.arpeggiosReverse = action.payload; // Persist arpeggio reverse checkbox controlling pickArpeggioNotes path.
+    },
+    setArpeggioPlayback(state, action) {
+      state.arpeggioPlayback = action.payload === 'together' ? 'together' : 'sequence'; // Only two valid modes.
+    },
+    setActiveNotes(state, action) {
+      state.activeNotes = action.payload; // Notes lit together on the piano during chord playback.
     },
     setActiveNote(state, action) {
       state.activeNote = action.payload; // Update which piano key is teal-highlighted during playback loop steps.
@@ -213,6 +221,8 @@ export const {
   setArpeggioSubTab,
   setScalesReverse,
   setArpeggiosReverse,
+  setArpeggioPlayback,
+  setActiveNotes,
   setActiveNote,
   clearActiveNote,
   setPlaying,
@@ -252,6 +262,26 @@ const playNoteSequence = (notes) => async (dispatch) => {
   dispatch(setPlaying(false)); // Release playing lock so user can start another listen or guess action path now here.
 };
 
+// Plays all notes at once as a chord, lighting every key together on the piano.
+const playChordNotes = (notes) => async (dispatch) => {
+  stopCurrent();
+  dispatch(setPlaying(true));
+  dispatch(setActiveNotes(notes));
+  try {
+    await playChord(notes);
+  } catch (err) {
+    console.error('Chord playback error:', err);
+  }
+  dispatch(setActiveNotes([]));
+  dispatch(setPlaying(false));
+};
+
+// Arpeggio playback honoring the "all together" setting (sequence by default).
+const playArpeggioNotes = (notes) => (dispatch, getState) =>
+  dispatch(
+    getState().scale.arpeggioPlayback === 'together' ? playChordNotes(notes) : playNoteSequence(notes)
+  );
+
 // Listening tab: play full scale for chosen mode number using reverse toggle state.
 export const playListeningMode = (modeNumber) => async (dispatch, getState) => {
   const { scales, scalesReverse } = getState().scale;
@@ -272,7 +302,7 @@ export const playArpeggioListeningMode = (modeNumber) => async (dispatch, getSta
   if (!notes.length) return;
   dispatch(setArpeggioNotes(notes));
   dispatch(setListeningArpeggioMode(modeNumber));
-  await dispatch(playNoteSequence(notes));
+  await dispatch(playArpeggioNotes(notes));
   dispatch(setListeningArpeggioMode(null));
 };
 
@@ -325,14 +355,14 @@ export const startArpeggioGuessRound = () => async (dispatch, getState) => {
   const notes = pickArpeggioNotes(entry, arpeggiosReverse);
   if (!notes.length) return;
   dispatch(beginArpeggioGuessRound({ mode: modeNumber, notes }));
-  await dispatch(playNoteSequence(notes));
+  await dispatch(playArpeggioNotes(notes));
 };
 
 // Replay stored arpeggio notes for current arpeggio guess round.
 export const replayArpeggioGuess = () => async (dispatch, getState) => {
   const { currentArpeggioNotes } = getState().scale;
   if (currentArpeggioNotes.length) {
-    await dispatch(playNoteSequence(currentArpeggioNotes));
+    await dispatch(playArpeggioNotes(currentArpeggioNotes));
   }
 };
 

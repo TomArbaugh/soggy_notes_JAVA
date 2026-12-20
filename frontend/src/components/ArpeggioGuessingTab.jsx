@@ -16,6 +16,7 @@ import {
   setArpeggiosReverse,
 } from '../store/scaleSlice';
 // Mode names for seven answer buttons and reveal copy after solve.
+import ChordToggle from './ChordToggle';
 import { MODE_NAMES } from '../constants/musicTheory';
 // Shared guessing styles with scale and harmony guess tabs.
 import './GuessingTab.css';
@@ -44,6 +45,7 @@ export default function ArpeggioGuessingTab() {
           />
           <span>Use reversed-scale Arpegio (from backend)</span>
         </label>
+        <ChordToggle />
         <button
           className="guess-btn guess-btn-primary"
           onClick={() => dispatch(startArpeggioGuessRound())}

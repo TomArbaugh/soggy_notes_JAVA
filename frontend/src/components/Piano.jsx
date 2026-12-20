@@ -26,6 +26,8 @@ const BLACK_KEYS = [
 export default function Piano({ mainTab }) {
   // Currently sounding note name during scale or arpeggio playback sequence.
   const scaleActiveNote = useSelector((s) => s.scale.activeNote);
+  // Notes sounding together during arpeggio chord playback.
+  const chordNotes = useSelector((s) => s.scale.activeNotes);
   // Currently sounding note during harmony interval playback (root or upper tone).
   const harmonyActiveNote = useSelector((s) => s.harmony.activeNote);
   // Full ordered list of scale degrees being practiced for scale tab highlighting.
@@ -57,7 +59,7 @@ export default function Piano({ mainTab }) {
             key={note}
             className={[
               'key white-key',
-              activeNote === note ? 'active' : '',
+              (activeNote === note || (mainTab === 'arpeggios' && chordNotes.includes(note))) ? 'active' : '',
               isInScale(note) ? 'in-scale' : '',
             ].join(' ')}
           >
@@ -69,7 +71,7 @@ export default function Piano({ mainTab }) {
             key={note}
             className={[
               'key black-key',
-              activeNote === note ? 'active' : '',
+              (activeNote === note || (mainTab === 'arpeggios' && chordNotes.includes(note))) ? 'active' : '',
               isInScale(note) ? 'in-scale' : '',
             ].join(' ')}
             style={{ left: `${leftPercent}%` }}

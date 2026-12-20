@@ -11,6 +11,8 @@ import { getAudioUrl } from '../constants/musicTheory';
 const audioCache = {};
 // Tracks currently playing one-shot Audio so stopCurrent can interrupt it.
 let currentAudio = null;
+// Audio elements of an in-flight chord (all notes at once); stopped together by stopCurrent.
+let chordAudios = [];
 
 /**
  * Preload an audio file for a given note so playback is instant.
@@ -83,6 +85,11 @@ export function playNote(noteName) {
  * Stop whatever is currently playing.
  */
 export function stopCurrent() {
+  // Stop every voice of a chord that is still sounding.
+  if (chordAudios.length) {
+    chordAudios.forEach((a) => { a.pause(); a.currentTime = 0; });
+    chordAudios = [];
+  }
   // No-op if nothing is active.
   if (currentAudio) {
     // Pause stops decoding output immediately.
@@ -92,4 +99,33 @@ export function stopCurrent() {
     // Drop reference so ended events on stale object are ignored.
     currentAudio = null;
   }
+}
+
+/**
+ * Play several notes at the same instant (a chord) and resolve when the longest one ends.
+ * Notes with no sample are skipped; duplicates are played once.
+ */
+export function playChord(noteNames) {
+  stopCurrent();
+  const urls = [...new Set(noteNames)].map(getAudioUrl).filter(Boolean);
+  if (!urls.length) return Promise.reject(new Error('No playable notes in chord'));
+
+  const voices = urls.map((url) => new Audio(url));
+  chordAudios = voices;
+
+  const ended = voices.map(
+    (audio) =>
+      new Promise((resolve) => {
+        // Resolve (never reject) on error so one bad sample cannot hang the chord.
+        audio.addEventListener('ended', resolve);
+        audio.addEventListener('error', resolve);
+      })
+  );
+
+  // Start all voices in the same tick so they sound together.
+  return Promise.all(voices.map((a) => a.play()))
+    .then(() => Promise.all(ended))
+    .then(() => {
+      if (chordAudios === voices) chordAudios = [];
+    });
 }

@@ -11,6 +11,7 @@ import { useSelector, useDispatch } from 'react-redux';
 // Thunk plays arpeggio pattern; action toggles reverse arpeggio direction flag.
 import { playArpeggioListeningMode, setArpeggiosReverse } from '../store/scaleSlice';
 // Mode names reused from music theory constants for seven mode buttons.
+import ChordToggle from './ChordToggle';
 import { MODE_NAMES } from '../constants/musicTheory';
 // Shared listening tab layout and grid styling with scale listening tab.
 import './ListeningTab.css';
@@ -43,6 +44,7 @@ export default function ArpeggioListeningTab() {
         />
         <span>Use reversed-scale Arpegio (from backend)</span>
       </label>
+      <ChordToggle />
       <div className="mode-grid">
         {MODE_NAMES.map((name, i) => {
           const modeNumber = i + 1;

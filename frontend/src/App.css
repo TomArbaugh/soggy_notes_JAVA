@@ -284,3 +284,25 @@ body {
 .tab-content {
   min-height: 300px; /* Reserve vertical space for listen/guess panel content. */
 }
+
+/* ── Back link ───────────────────────────────────────────────────── */
+/* Pinned top-right, mirroring the score HUD pinned top-left. */
+.back-link {
+  position: fixed;
+  top: 0.75rem;
+  right: 0.75rem;
+  z-index: 50;
+  padding: 0.35rem 0.7rem;
+  font-size: 0.8rem;
+  color: #4ecdc4;
+  text-decoration: none;
+  background: rgba(15, 15, 26, 0.92);
+  border: 1px solid #2a2a44;
+  border-radius: 999px;
+}
+
+.back-link:hover,
+.back-link:focus-visible {
+  color: #fff;
+  border-color: #4ecdc4;
+}

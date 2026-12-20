@@ -9,7 +9,7 @@ import { createSlice } from '@reduxjs/toolkit';
 // GET /api/harmonies client used when user changes key.
 import { fetchHarmoniesForKey } from '../services/scaleApi';
 // Browser audio helpers for interval arpeggiation (root then upper note).
-import { playNote, stopCurrent } from '../services/audioService';
+import { playNote, playChord, stopCurrent } from '../services/audioService';
 // Thunk to POST guess correctness to Java Guess tracker after local evaluation.
 import { recordServerGuess } from './guessStatsSlice';
 
@@ -233,6 +233,19 @@ const playIntervalNotes = (notes) => async (dispatch) => {
   dispatch(setHarmonyPlaying(false)); // Re-enable harmony controls after full interval sequence completes path now here.
 };
 
+// Plays both notes of an interval at once (harmonic interval) and lights both piano keys.
+const playIntervalTogether = (notes) => async (dispatch) => {
+  stopCurrent();
+  dispatch(setHarmonyPlaying(true));
+  dispatch(setHarmonyNotes(notes));
+  try {
+    await playChord(notes);
+  } catch (err) {
+    console.error('Playback error:', err);
+  }
+  dispatch(setHarmonyPlaying(false));
+};
+
 // Async thunk: refetch harmonies when key changes; resets harmony slice first.
 export const loadHarmoniesForKey = (key) => async (dispatch) => {
   dispatch(resetHarmony());
@@ -248,13 +261,13 @@ export const loadHarmoniesForKey = (key) => async (dispatch) => {
 };
 
 // Play one interval (two notes) for listening tab when user clicks a labeled button.
-export const playListeningInterval = (id) => async (dispatch, getState) => {
+export const playListeningInterval = (id, together = false) => async (dispatch, getState) => {
   const { intervals, root } = getState().harmony;
   const interval = intervals.find((iv) => ivId(iv) === id);
   if (!interval || !root) return;
   const notes = [root, interval.note];
   dispatch(setListeningId(id));
-  await dispatch(playIntervalNotes(notes));
+  await dispatch(together ? playIntervalTogether(notes) : playIntervalNotes(notes));
   dispatch(setListeningId(null));
 };
 

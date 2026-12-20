@@ -42,9 +42,8 @@ export default defineConfig({
             // Stream file bytes to response without loading whole file into RAM.
             createReadStream(filePath).pipe(res);
           } else {
-            // Missing file: return 404 plain text for debugging in Network tab.
-            res.statusCode = 404;
-            res.end('Not found: ' + filename);
+            // Not in the legacy folder: fall through to Vite's public/ static serving.
+            next();
           }
         });
       },

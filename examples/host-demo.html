@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<!-- Example page that embeds the Ear Trainer and plays chords/intervals through its postMessage API.
+     Set EAR to the deployed Ear Trainer URL. This page's own origin must be listed in the
+     Ear Trainer's VITE_ALLOWED_PARENT_ORIGINS (default: meetthemusic.live, tomarbaugh.com), or messages are ignored. -->
+<html lang="en">
+<head><meta charset="UTF-8"><title>Ear Trainer host demo</title></head>
+<body>
+  <iframe id="et" allow="autoplay" width="900" height="900"></iframe>
+  <p>
+    <button id="arp">Play D arpeggios, modes 1 / 4 / 5, all together</button>
+    <button id="iv">Play C major 3rd + perfect 5th, together</button>
+  </p>
+  <script>
+    const EAR = 'http://localhost:5173'; // change to the deployed URL
+    const frame = document.getElementById('et');
+    frame.src = EAR;
+    const send = (cfg) =>
+      frame.contentWindow.postMessage({ type: 'ear-trainer:configure', play: true, ...cfg }, EAR);
+
+    document.getElementById('arp').onclick = () =>
+      send({ key: 'D', pattern: 'arpeggio', modes: [1, 4, 5], playback: 'all-together' });
+    document.getElementById('iv').onclick = () =>
+      send({ key: 'C', pattern: 'interval', intervals: ['major-3', 'perfect-5'], playback: 'all-together' });
+
+    window.addEventListener('message', (e) => {
+      if (e.origin === EAR) console.log('from ear trainer:', e.data.type);
+    });
+  </script>
+</body>
+</html>

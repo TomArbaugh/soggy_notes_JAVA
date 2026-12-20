@@ -5,13 +5,22 @@
  * Notes: Ear Trainer
  */
 // useState holds local UI tab state not worth serializing in Redux.
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 // Typed hooks connect React components to the Redux store without prop drilling.
 import { useSelector, useDispatch } from 'react-redux';
 // Thunks and tab actions for scales and arpeggios feature area.
-import { loadScalesForKey, setActiveTab, setArpeggioSubTab } from './store/scaleSlice';
+import {
+  loadScalesForKey,
+  setActiveTab,
+  setArpeggioSubTab,
+  setArpeggioPlayback,
+  playListeningMode,
+  playArpeggioListeningMode,
+} from './store/scaleSlice';
+// Origin-restricted API so tomarbaugh.com can set key / mode / playback.
+import { readUrlConfig, listenForConfig, notifyParent } from './services/embedApi';
 // Thunks and tab actions for harmonies feature area.
-import { loadHarmoniesForKey, setHarmonySubTab } from './store/harmonySlice';
+import { loadHarmoniesForKey, setHarmonySubTab, playListeningInterval } from './store/harmonySlice';
 // Warm browser audio cache for all chromatic samples on first paint.
 import { preloadAll } from './services/audioService';
 // Shared list of root key labels for key picker and preload.
@@ -63,11 +72,52 @@ export default function App() {
   const loading = scalesLoading || intervalsLoading;
 
   // On mount: preload audio and load default key C for both scales and harmonies.
+  // Applies a validated embed config: key, pattern tab, playback style, and optional play.
+  const applyConfig = useCallback(
+    async (cfg) => {
+      if (cfg.playback) dispatch(setArpeggioPlayback(cfg.playback));
+      if (cfg.key) {
+        await Promise.all([
+          dispatch(loadHarmoniesForKey(cfg.key)),
+          dispatch(loadScalesForKey(cfg.key)),
+        ]);
+      }
+      if (cfg.pattern === 'interval') {
+        setMainTab('harmonies');
+        dispatch(setHarmonySubTab('listening'));
+      } else if (cfg.pattern) {
+        setMainTab(cfg.pattern === 'arpeggio' ? 'arpeggios' : 'scales');
+        dispatch(cfg.pattern === 'arpeggio' ? setArpeggioSubTab('listening') : setActiveTab('listening'));
+      }
+      if (cfg.play && cfg.pattern === 'interval') {
+        for (const id of cfg.intervals || []) {
+          await dispatch(playListeningInterval(id, cfg.playback === 'together'));
+        }
+        notifyParent({ type: 'ear-trainer:done' });
+      } else if (cfg.play && cfg.pattern) {
+        const play = cfg.pattern === 'arpeggio' ? playArpeggioListeningMode : playListeningMode;
+        // One mode, or several played back to back (each awaits the previous).
+        for (const m of cfg.modes || (cfg.mode ? [cfg.mode] : [])) {
+          await dispatch(play(m));
+        }
+        notifyParent({ type: 'ear-trainer:done' });
+      }
+    },
+    [dispatch]
+  );
+
   useEffect(() => {
     preloadAll(CHROMATIC);
-    dispatch(loadScalesForKey('C'));
-    dispatch(loadHarmoniesForKey('C'));
-  }, [dispatch]);
+    const initial = readUrlConfig(); // null unless embedded by an allowed site
+    if (!initial?.key) {
+      dispatch(loadScalesForKey('C'));
+      dispatch(loadHarmoniesForKey('C'));
+    }
+    if (initial) applyConfig(initial);
+    const stop = listenForConfig(applyConfig);
+    notifyParent({ type: 'ear-trainer:ready' });
+    return stop;
+  }, [dispatch, applyConfig]);
 
   // When user picks a new tonic, refresh both backend datasets for that key.
   const handleKeyChange = (key) => {
@@ -92,6 +142,9 @@ export default function App() {
           Reset score
         </button>
       </aside>
+      <a className="back-link" href="https://tomarbaugh.com" target="_top">
+        Back to TomArbaugh.com
+      </a>
       <header className="app-header">
         <h1>Ear Trainer</h1>
       </header>
