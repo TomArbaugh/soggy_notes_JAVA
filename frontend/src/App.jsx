@@ -146,7 +146,7 @@ export default function App() {
         Back to TomArbaugh.com
       </a>
       <header className="app-header">
-        <h1>Ear Trainer</h1>
+        <h1>Soggy Notes</h1>
       </header>
 
       <section className="key-picker">
