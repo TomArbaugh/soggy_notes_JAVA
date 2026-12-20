@@ -33,16 +33,16 @@ const NOTE_TO_FILE = {
   // Natural C maps to single spelling file.
   'C':  'C.m4a',
   // Sharp key shares enharmonic filename with Db in repo naming.
-  'C#': 'C#-Db.m4a',
+  'C#': 'Csharp-Db.m4a',
   'D':  'D.m4a',
-  'D#': 'D#-Eb.m4a',
+  'D#': 'Dsharp-Eb.m4a',
   'E':  'E.m4a',
   'F':  'F.m4a',
-  'F#': 'F#-Gb.m4a',
+  'F#': 'Fsharp-Gb.m4a',
   'G':  'G.m4a',
-  'G#': 'G#-Ab.m4a',
+  'G#': 'Gsharp-Ab.m4a',
   'A':  'A.m4a',
-  'A#': 'A#-Bb.m4a',
+  'A#': 'Asharp-Bb.m4a',
   'B':  'B.m4a',
 };
 
