@@ -30,7 +30,8 @@ function normalizeHarmonyIntervals(raw) {
   const pickNote = (items) => {
     const major = items.find((iv) => iv.quality === 'major');
     const minor = items.find((iv) => iv.quality === 'minor');
-    return (major || minor)?.note;
+    // The Java API labels 4ths and 5ths 'perfect', so there may be no major or minor row to pick.
+    return (major || minor || items[0])?.note;
   };
   // Pick metadata object (name string) preferring major quality for labeling consistency.
   const meta = (items) => items.find((iv) => iv.quality === 'major') || items[0];
