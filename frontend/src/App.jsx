@@ -128,6 +128,7 @@ export default function App() {
   return (
     <div className="app">
       <div className="app-body">
+      <div className="top-bar">
       <aside className="guess-stats-hud" aria-live="polite">
         <span className="guess-stats-label">Wins</span>
         <span className="guess-stats-value">{guessWins}</span>
@@ -145,6 +146,7 @@ export default function App() {
       <a className="back-link" href="https://tomarbaugh.com" target="_top">
         Back to TomArbaugh.com
       </a>
+      </div>
       <header className="app-header">
         <h1>Soggy Notes</h1>
       </header>

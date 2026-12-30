@@ -306,3 +306,25 @@ body {
   color: #fff;
   border-color: #4ecdc4;
 }
+
+/* ── Top bar (small screens) ─────────────────────────────────────── */
+/* On wide screens the HUD and back link stay pinned to opposite corners, clear of the title.
+   On narrow ones they share a sticky row that takes up space, so the title starts below it. */
+@media (max-width: 800px) {
+  .top-bar {
+    position: sticky;
+    top: 0.75rem;
+    z-index: 50;
+    display: flex;
+    flex-wrap: wrap; /* Link drops to a second row when both do not fit. */
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    margin: -0.75rem -0.75rem 1rem; /* Keep the 0.75rem edge offset used on wide screens. */
+  }
+
+  .guess-stats-hud,
+  .back-link {
+    position: static;
+  }
+}
