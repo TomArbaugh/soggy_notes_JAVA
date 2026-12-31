@@ -9,7 +9,7 @@ import { createSlice } from '@reduxjs/toolkit';
 // Fetches all seven modes for a key from Java ScaleServer in one request.
 import { fetchScalesForKey } from '../services/scaleApi';
 // Sequential note playback for scales and arpeggios in browser audio.
-import { playNote, playChord, stopCurrent } from '../services/audioService';
+import { playNote, playChord, beginPlayback, isCurrentPlayback } from '../services/audioService';
 // Reports scale/arpeggio guess correctness to the same Java Guess session as harmonies.
 import { recordServerGuess } from './guessStatsSlice';
 
@@ -243,9 +243,13 @@ function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Token of this slice's newest playback; only that one may clear the playing state.
+let latestPlayback = null;
+
 // Shared playback thunk for both scale notes and arpeggio note arrays.
 const playNoteSequence = (notes) => async (dispatch) => {
-  stopCurrent(); // Stop any in-flight one-shot audio before starting this new multi-note sequence path now here.
+  const token = beginPlayback(); // Stops anything already sounding.
+  latestPlayback = token;
   dispatch(setPlaying(true)); // Set global playing flag to disable conflicting UI actions while sequence runs path now here.
 
   for (let i = 0; i < notes.length; i++) {
@@ -256,15 +260,19 @@ const playNoteSequence = (notes) => async (dispatch) => {
       console.error('Playback error:', err); // Log per-note failures without aborting entire remainder sequence path now here.
     }
     await pause(80); // Brief articulation gap between successive notes for clearer pitch separation perception path now here.
+    if (!isCurrentPlayback(token)) break; // Something else started playing; do not cut it off.
   }
 
+  if (latestPlayback !== token) return false;
   dispatch(clearActiveNote()); // Clear active highlight after last note in sequence finishes playing path now here.
   dispatch(setPlaying(false)); // Release playing lock so user can start another listen or guess action path now here.
+  return isCurrentPlayback(token); // false when interrupted
 };
 
 // Plays all notes at once as a chord, lighting every key together on the piano.
 const playChordNotes = (notes) => async (dispatch) => {
-  stopCurrent();
+  const token = beginPlayback(); // Stops anything already sounding.
+  latestPlayback = token;
   dispatch(setPlaying(true));
   dispatch(setActiveNotes(notes));
   try {
@@ -272,8 +280,10 @@ const playChordNotes = (notes) => async (dispatch) => {
   } catch (err) {
     console.error('Chord playback error:', err);
   }
+  if (latestPlayback !== token) return false;
   dispatch(setActiveNotes([]));
   dispatch(setPlaying(false));
+  return isCurrentPlayback(token); // false when interrupted
 };
 
 // Arpeggio playback honoring the "all together" setting (sequence by default).
@@ -290,8 +300,9 @@ export const playListeningMode = (modeNumber) => async (dispatch, getState) => {
   if (!notes.length) return;
   dispatch(setScaleNotes(notes));
   dispatch(setListeningMode(modeNumber));
-  await dispatch(playNoteSequence(notes));
-  dispatch(setListeningMode(null));
+  const finished = await dispatch(playNoteSequence(notes));
+  if (!getState().scale.isPlaying) dispatch(setListeningMode(null)); // still playing = a newer mode took over
+  return finished;
 };
 
 // Listening tab: play arpeggio pattern for chosen mode using arpeggio reverse toggle.
@@ -302,8 +313,9 @@ export const playArpeggioListeningMode = (modeNumber) => async (dispatch, getSta
   if (!notes.length) return;
   dispatch(setArpeggioNotes(notes));
   dispatch(setListeningArpeggioMode(modeNumber));
-  await dispatch(playArpeggioNotes(notes));
-  dispatch(setListeningArpeggioMode(null));
+  const finished = await dispatch(playArpeggioNotes(notes));
+  if (!getState().scale.isPlaying) dispatch(setListeningArpeggioMode(null)); // still playing = a newer mode took over
+  return finished;
 };
 
 // Load scales from backend and reshape API array into mode-indexed map for O(1) lookup.

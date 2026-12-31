@@ -9,7 +9,7 @@ import { createSlice } from '@reduxjs/toolkit';
 // GET /api/harmonies client used when user changes key.
 import { fetchHarmoniesForKey } from '../services/scaleApi';
 // Browser audio helpers for interval arpeggiation (root then upper note).
-import { playNote, playChord, stopCurrent } from '../services/audioService';
+import { playNote, playChord, beginPlayback, isCurrentPlayback } from '../services/audioService';
 // Thunk to POST guess correctness to Java Guess tracker after local evaluation.
 import { recordServerGuess } from './guessStatsSlice';
 
@@ -224,9 +224,13 @@ function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Token of this slice's newest playback; only that one may clear the playing state.
+let latestPlayback = null;
+
 // Thunk creator: returns async function that plays each note in order with highlight updates.
 const playIntervalNotes = (notes) => async (dispatch) => {
-  stopCurrent(); // Cancel any stray one-shot audio before starting this new interval sequence path now here.
+  const token = beginPlayback(); // Stops anything already sounding.
+  latestPlayback = token;
   dispatch(setHarmonyPlaying(true)); // Flip UI disabled state for harmony buttons while sequence plays path now here.
   dispatch(setHarmonyNotes(notes)); // Push two-note list to Redux so Piano highlights both pitch classes path now here.
 
@@ -238,15 +242,19 @@ const playIntervalNotes = (notes) => async (dispatch) => {
       console.error('Playback error:', err); // Log decode/network failures but continue sequence timing path now here.
     }
     await pause(80); // Short gap between root and upper note so user perceives two distinct attacks path now here.
+    if (!isCurrentPlayback(token)) break; // Something else started playing; do not cut it off.
   }
 
+  if (latestPlayback !== token) return false;
   dispatch(clearHarmonyActiveNote()); // Remove teal active key after final note finishes sounding path now here.
   dispatch(setHarmonyPlaying(false)); // Re-enable harmony controls after full interval sequence completes path now here.
+  return isCurrentPlayback(token); // false when interrupted
 };
 
 // Plays both notes of an interval at once (harmonic interval) and lights both piano keys.
 const playIntervalTogether = (notes) => async (dispatch) => {
-  stopCurrent();
+  const token = beginPlayback(); // Stops anything already sounding.
+  latestPlayback = token;
   dispatch(setHarmonyPlaying(true));
   dispatch(setHarmonyNotes(notes));
   dispatch(setHarmonyActiveNotes(notes));
@@ -255,8 +263,10 @@ const playIntervalTogether = (notes) => async (dispatch) => {
   } catch (err) {
     console.error('Playback error:', err);
   }
+  if (latestPlayback !== token) return false;
   dispatch(setHarmonyActiveNotes([]));
   dispatch(setHarmonyPlaying(false));
+  return isCurrentPlayback(token); // false when interrupted
 };
 
 // Plays an interval using the current All-together setting.
@@ -285,8 +295,9 @@ export const playListeningInterval = (id, together) => async (dispatch, getState
   const notes = [root, interval.note];
   dispatch(setListeningId(id));
   const useTogether = together === undefined ? getState().harmony.playback === 'together' : together;
-  await dispatch(useTogether ? playIntervalTogether(notes) : playIntervalNotes(notes));
-  dispatch(setListeningId(null));
+  const finished = await dispatch(useTogether ? playIntervalTogether(notes) : playIntervalNotes(notes));
+  if (!getState().harmony.isPlaying) dispatch(setListeningId(null)); // still playing = a newer interval took over
+  return finished;
 };
 
 // Start a new random harmony guess round and audibly play the target interval once.

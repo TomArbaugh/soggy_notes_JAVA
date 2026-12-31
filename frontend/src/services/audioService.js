@@ -7,125 +7,160 @@
 // Resolves public URL for each chromatic note sample file.
 import { getAudioUrl } from '../constants/musicTheory';
 
-// In-memory cache maps note string -> preconstructed Audio element for faster replay.
-const audioCache = {};
-// Tracks currently playing one-shot Audio so stopCurrent can interrupt it.
-let currentAudio = null;
-// Audio elements of an in-flight chord (all notes at once); stopped together by stopCurrent.
-let chordAudios = [];
+// Web Audio plays every note of a chord from one clock, so they start on the same sample.
+// (Separate <audio> elements each start whenever the browser gets to them.)
+let context = null;
+// Maps note name -> Promise of { buffer, offset }; reused for every play.
+const bufferCache = {};
+// Stops the sound in progress and settles its promise; null when silent.
+let stopActive = null;
+// Samples last about 1.5s. Playback still unfinished after this long has stalled.
+const PLAYBACK_TIMEOUT_MS = 5000;
+// Identifies the most recent playback so an interrupted sequence knows to give up.
+let currentPlayback = 0;
 
-/**
- * Preload an audio file for a given note so playback is instant.
- */
-function preload(noteName) {
-  // Skip if already cached to avoid duplicate network/decoding work.
-  if (audioCache[noteName]) return;
-  // Resolve URL; missing mapping returns null and we bail early.
+function getContext() {
+  if (!context) {
+    // Keep playing when an iPhone's silent switch is on, as <audio> elements do.
+    if (navigator.audioSession) navigator.audioSession.type = 'playback';
+    context = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  return context;
+}
+
+// Drop a stalled context so the next click starts with a fresh one.
+function discardContext() {
+  const old = context;
+  context = null;
+  old?.close().catch(() => {});
+}
+
+// The recordings have 9-46ms of lead-in before the note sounds, which makes chord notes
+// audibly stagger. Returns the seconds to skip so every note begins at its attack.
+function findAttack(buffer) {
+  const data = buffer.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+  const attack = data.findIndex((v) => Math.abs(v) > peak * 0.1);
+  return Math.max(0, attack / buffer.sampleRate - 0.003); // keep 3ms so the attack is not cut
+}
+
+async function fetchBuffer(noteName) {
   const url = getAudioUrl(noteName);
-  if (!url) return;
-  // Construct detached Audio node; browser may begin buffering immediately.
-  const audio = new Audio();
-  // Hint aggressive download of media before play() is called.
-  audio.preload = 'auto';
-  // Assign src triggers load of the sample asset.
-  audio.src = url;
-  // Store reference for reuse in future playNote calls if desired.
-  audioCache[noteName] = audio;
+  if (!url) throw new Error(`No audio URL for note: ${noteName}`);
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`Failed to load ${noteName}: ${res.status}`);
+  const buffer = await getContext().decodeAudioData(await res.arrayBuffer());
+  return { buffer, offset: findAttack(buffer) };
 }
 
-/**
- * Preload all 12 chromatic notes.
- */
+function loadBuffer(noteName) {
+  if (!bufferCache[noteName]) {
+    bufferCache[noteName] = fetchBuffer(noteName).catch((err) => {
+      delete bufferCache[noteName]; // allow a retry on the next play
+      throw err;
+    });
+  }
+  return bufferCache[noteName];
+}
+
+/** Preload every given note so playback is instant. */
 export function preloadAll(notes) {
-  // notes is typically CHROMATIC from constants; forEach invokes preload per label.
-  notes.forEach(preload);
-}
-
-/**
- * Play a single note and return a Promise that resolves when the note ends.
- * If something is already playing, it is stopped first.
- */
-export function playNote(noteName) {
-  // Promise API allows async/await sequencing in Redux thunks.
-  return new Promise((resolve, reject) => {
-    // Ensure exclusive playback: stop any prior clip before starting new one.
-    stopCurrent();
-
-    // Resolve URL for requested pitch class name.
-    const url = getAudioUrl(noteName);
-    // Reject promise if configuration does not define this note.
-    if (!url) {
-      reject(new Error(`No audio URL for note: ${noteName}`));
-      return;
-    }
-
-    // Fresh Audio per play avoids odd state from reusing ended elements.
-    const audio = new Audio(url);
-    // Remember active handle for stopCurrent and ended handler cleanup.
-    currentAudio = audio;
-
-    // When playback completes naturally, resolve promise and clear handle.
-    audio.addEventListener('ended', () => {
-      currentAudio = null;
-      resolve();
-    });
-
-    // Decode or network errors should reject so caller can log and continue sequence.
-    audio.addEventListener('error', (e) => {
-      currentAudio = null;
-      reject(new Error(`Failed to play ${noteName}: ${e.message}`));
-    });
-
-    // play() returns promise in modern browsers; catch forwards to outer reject.
-    audio.play().catch(reject);
+  notes.forEach((note) => {
+    loadBuffer(note).catch((err) => console.error('Preload error:', err));
   });
 }
 
 /**
- * Stop whatever is currently playing.
+ * Start all notes at the same instant. The promise always settles: when the last note ends,
+ * when playback is stopped, or with an error if nothing could play or playback stalled.
  */
-export function stopCurrent() {
-  // Stop every voice of a chord that is still sounding.
-  if (chordAudios.length) {
-    chordAudios.forEach((a) => { a.pause(); a.currentTime = 0; });
-    chordAudios = [];
-  }
-  // No-op if nothing is active.
-  if (currentAudio) {
-    // Pause stops decoding output immediately.
-    currentAudio.pause();
-    // Reset to start so next play begins at attack of sample.
-    currentAudio.currentTime = 0;
-    // Drop reference so ended events on stale object are ignored.
-    currentAudio = null;
-  }
+function playNotes(noteNames) {
+  stopCurrent();
+  const ctx = getContext();
+  // Must be called directly from the click: browsers keep audio suspended until then.
+  const ready = ctx.state === 'running' ? Promise.resolve() : ctx.resume();
+
+  return new Promise((resolve, reject) => {
+    const sources = [];
+    let done = false;
+    let timer = null;
+
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (stopActive === stop) stopActive = null;
+      sources.forEach((source) => {
+        source.onended = null;
+        source.stop();
+        source.disconnect();
+      });
+      if (err) reject(err);
+      else resolve();
+    };
+    const stop = () => finish();
+    stopActive = stop;
+
+    timer = setTimeout(() => {
+      discardContext();
+      finish(new Error(`Playback of ${noteNames.join(', ')} stalled`));
+    }, PLAYBACK_TIMEOUT_MS);
+
+    const start = async () => {
+      const loads = await Promise.allSettled([...new Set(noteNames)].map(loadBuffer));
+      await ready;
+      if (done) return; // stopped or timed out while loading
+      loads.filter((l) => l.status === 'rejected').forEach((l) => console.error('Note error:', l.reason));
+      const samples = loads.filter((l) => l.status === 'fulfilled').map((l) => l.value);
+      if (!samples.length) throw new Error('No playable notes');
+
+      // Samples are recorded at full volume, so share the level between notes to avoid distortion.
+      const mix = ctx.createGain();
+      mix.gain.value = 1 / samples.length;
+      mix.connect(ctx.destination);
+
+      let remaining = samples.length;
+      const when = ctx.currentTime + 0.02; // slightly ahead so no note misses the start
+      samples.forEach(({ buffer, offset }) => {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(mix);
+        source.onended = () => {
+          remaining -= 1;
+          if (remaining === 0) finish();
+        };
+        source.start(when, offset);
+        sources.push(source);
+      });
+    };
+    start().catch(finish);
+  });
 }
 
-/**
- * Play several notes at the same instant (a chord) and resolve when the longest one ends.
- * Notes with no sample are skipped; duplicates are played once.
- */
-export function playChord(noteNames) {
+/** Stop whatever is currently playing. */
+export function stopCurrent() {
+  stopActive?.();
+}
+
+/** Stop anything playing and claim playback. Returns a token for isCurrentPlayback. */
+export function beginPlayback() {
   stopCurrent();
-  const urls = [...new Set(noteNames)].map(getAudioUrl).filter(Boolean);
-  if (!urls.length) return Promise.reject(new Error('No playable notes in chord'));
+  currentPlayback += 1;
+  return currentPlayback;
+}
 
-  const voices = urls.map((url) => new Audio(url));
-  chordAudios = voices;
+/** False once a later beginPlayback has taken over. */
+export function isCurrentPlayback(token) {
+  return token === currentPlayback;
+}
 
-  const ended = voices.map(
-    (audio) =>
-      new Promise((resolve) => {
-        // Resolve (never reject) on error so one bad sample cannot hang the chord.
-        audio.addEventListener('ended', resolve);
-        audio.addEventListener('error', resolve);
-      })
-  );
+/** Play a single note, stopping anything already playing. Resolves when it ends or is stopped. */
+export function playNote(noteName) {
+  return playNotes([noteName]);
+}
 
-  // Start all voices in the same tick so they sound together.
-  return Promise.all(voices.map((a) => a.play()))
-    .then(() => Promise.all(ended))
-    .then(() => {
-      if (chordAudios === voices) chordAudios = [];
-    });
+/** Play several notes as a chord. Duplicates play once; a note that fails to load is skipped. */
+export function playChord(noteNames) {
+  return playNotes(noteNames);
 }

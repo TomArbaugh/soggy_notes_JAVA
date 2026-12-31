@@ -91,14 +91,16 @@ export default function App() {
       }
       if (cfg.play && cfg.pattern === 'interval') {
         for (const id of cfg.intervals || []) {
-          await dispatch(playListeningInterval(id, cfg.playback === 'together'));
+          const finished = await dispatch(playListeningInterval(id, cfg.playback === 'together'));
+          if (finished === false) return; // interrupted by other playback
         }
         notifyParent({ type: 'ear-trainer:done' });
       } else if (cfg.play && cfg.pattern) {
         const play = cfg.pattern === 'arpeggio' ? playArpeggioListeningMode : playListeningMode;
         // One mode, or several played back to back (each awaits the previous).
         for (const m of cfg.modes || (cfg.mode ? [cfg.mode] : [])) {
-          await dispatch(play(m));
+          const finished = await dispatch(play(m));
+          if (finished === false) return; // interrupted by other playback
         }
         notifyParent({ type: 'ear-trainer:done' });
       }
