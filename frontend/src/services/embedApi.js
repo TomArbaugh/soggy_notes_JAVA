@@ -13,8 +13,11 @@
  *
  *    To play several modes back to back, pass modes: [1, 4, 5] (or names) instead of mode.
  *
- * 3) Replies to the parent: { type: 'ear-trainer:ready' } once loaded, and
- *    { type: 'ear-trainer:done' } when a play request finishes.
+ *    { type: 'ear-trainer:stop' } stops the sound. Better than reloading the iframe, which would make the visitor allow sound again.
+ *
+ * 3) Replies to the parent: { type: 'ear-trainer:ready', canStop: true } once loaded, and
+ *    { type: 'ear-trainer:done' } when a play request finishes. If the browser blocks sound, "Tap to hear it" is shown
+ *    and the request plays from that tap.
  *
  * Intervals: pattern: 'interval', intervals: ['major-3', 'perfect-5'] (or 'Major 3rd'); playback
  *    'all-together' sounds both notes at once, otherwise root then upper note.
@@ -103,9 +106,10 @@ export function readUrlConfig() {
 }
 
 /** Listens for configure messages from allowed parents. Returns an unsubscribe function. */
-export function listenForConfig(onConfig) {
+export function listenForConfig(onConfig, onStop) {
   const handler = (event) => {
     if (!isAllowedOrigin(event.origin) || event.source !== window.parent) return;
+    if (event.data?.type === 'ear-trainer:stop') return onStop?.();
     if (!event.data || event.data.type !== 'ear-trainer:configure') return;
     const cfg = sanitizeConfig(event.data);
     if (cfg) onConfig(cfg);

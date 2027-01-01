@@ -138,6 +138,22 @@ function playNotes(noteNames) {
   });
 }
 
+/** Let the browser play sound. Call it straight from a click inside this page. */
+export function unlockAudio() {
+  return getContext().resume();
+}
+
+/** Whether sound can play now. Embedded in another site, Safari and DuckDuckGo refuse until the visitor has clicked inside this page. */
+export async function canPlay() {
+  const ctx = getContext();
+  if (ctx.state === 'running') return true;
+  ctx.resume().catch(() => {});
+  for (let waited = 0; waited < 400 && ctx.state !== 'running'; waited += 50) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  return ctx.state === 'running';
+}
+
 /** Stop whatever is currently playing. */
 export function stopCurrent() {
   stopActive?.();

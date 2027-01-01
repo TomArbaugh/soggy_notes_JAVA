@@ -5,7 +5,7 @@
  * Notes: Ear Trainer
  */
 // useState holds local UI tab state not worth serializing in Redux.
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 // Typed hooks connect React components to the Redux store without prop drilling.
 import { useSelector, useDispatch } from 'react-redux';
 // Thunks and tab actions for scales and arpeggios feature area.
@@ -22,7 +22,7 @@ import { readUrlConfig, listenForConfig, notifyParent } from './services/embedAp
 // Thunks and tab actions for harmonies feature area.
 import { loadHarmoniesForKey, setHarmonySubTab, playListeningInterval } from './store/harmonySlice';
 // Warm browser audio cache for all chromatic samples on first paint.
-import { preloadAll } from './services/audioService';
+import { preloadAll, beginPlayback, canPlay, unlockAudio } from './services/audioService';
 // Shared list of root key labels for key picker and preload.
 import { CHROMATIC } from './constants/musicTheory';
 // Visual one-octave keyboard highlights active and in-scale notes.
@@ -73,8 +73,16 @@ export default function App() {
 
   // On mount: preload audio and load default key C for both scales and harmonies.
   // Applies a validated embed config: key, pattern tab, playback style, and optional play.
+  // The embed request that waits for a tap, because the browser blocks sound until the visitor clicks inside this page.
+  const [waiting, setWaiting] = useState(null);
+  // Counts embed requests, so one that was stopped or replaced while it loaded does not play afterwards.
+  const latest = useRef(0);
+
   const applyConfig = useCallback(
     async (cfg) => {
+      latest.current += 1;
+      const mine = latest.current;
+      setWaiting(null);
       if (cfg.playback) dispatch(setArpeggioPlayback(cfg.playback));
       if (cfg.key) {
         await Promise.all([
@@ -88,6 +96,14 @@ export default function App() {
       } else if (cfg.pattern) {
         setMainTab(cfg.pattern === 'arpeggio' ? 'arpeggios' : 'scales');
         dispatch(cfg.pattern === 'arpeggio' ? setArpeggioSubTab('listening') : setActiveTab('listening'));
+      }
+      if (cfg.play && cfg.pattern) {
+        const allowed = await canPlay();
+        if (mine !== latest.current) return;
+        if (!allowed) {
+          setWaiting(cfg);
+          return;
+        }
       }
       if (cfg.play && cfg.pattern === 'interval') {
         for (const id of cfg.intervals || []) {
@@ -116,8 +132,12 @@ export default function App() {
       dispatch(loadHarmoniesForKey('C'));
     }
     if (initial) applyConfig(initial);
-    const stop = listenForConfig(applyConfig);
-    notifyParent({ type: 'ear-trainer:ready' });
+    const stop = listenForConfig(applyConfig, () => {
+      latest.current += 1;
+      setWaiting(null);
+      beginPlayback(); // stops the sound, and ends a sequence that is under way
+    });
+    notifyParent({ type: 'ear-trainer:ready', canStop: true });
     return stop;
   }, [dispatch, applyConfig]);
 
@@ -129,6 +149,19 @@ export default function App() {
 
   return (
     <div className="app">
+      {waiting && (
+        <button
+          type="button"
+          className="tap-to-hear"
+          autoFocus
+          onClick={() => {
+            const cfg = waiting;
+            unlockAudio().catch(() => {}).then(() => applyConfig(cfg));
+          }}
+        >
+          <span>▶ Tap to hear it</span>
+        </button>
+      )}
       <div className="app-body">
       <div className="top-bar">
       <aside className="guess-stats-hud" aria-live="polite">

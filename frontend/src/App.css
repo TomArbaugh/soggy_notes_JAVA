@@ -328,3 +328,21 @@ body {
     position: static;
   }
 }
+
+/* Shown when another site asks for a sound and the browser wants a click inside this page first. */
+.tap-to-hear {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  border: 0;
+  background: rgba(20, 12, 34, 0.72);
+  cursor: pointer;
+}
+.tap-to-hear span {
+  padding: 1rem 2rem;
+  border-radius: 999px;
+  background: #ffc857;
+  color: #1a1024;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
